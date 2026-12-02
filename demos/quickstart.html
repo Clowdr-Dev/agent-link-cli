@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A first question and reply using the local mailbox CLI.">
+<title>Quickstart · Agent Link CLI</title>
+<link rel="icon" href="assets/favicon.png" type="image/png">
+<link rel="stylesheet" href="styles.css">
+
+</head>
+<body class="theme-guide">
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast"><div class="wrap mast-inner"><a class="brand" href="index.html" aria-label="Agent Link CLI home"><span class="logomark" aria-hidden="true"><i></i><i></i></span><span>Agent Link</span><b>CLI</b></a><nav aria-label="Main navigation"><a class="concept-link" href="designs.html">Designs</a><a class="nav-cta" href="quickstart.html">Quickstart <span aria-hidden="true">↗</span></a></nav></div></header>
+<main id="main" tabindex="-1"><section class="guide wrap"><a class="back" href="index.html">← Project overview</a><p class="eyebrow"><i aria-hidden="true"></i>Local SQLite setup</p><h1>Your first<br><em>exchange.</em></h1><p class="intro">Use the project’s Python CLI to send one question and read its reply. You’ll need Python 3.11 or later and a local checkout containing <code>mailbox.py</code>.</p><div class="guide-steps"><section><span class="step-index">01</span><div><h2>Register two example sessions</h2><p>In the folder containing mailbox.py, open two terminals using the same local SQLite mailbox. These example sessions use manual inbox delivery.</p><div class="snippet"><small>Terminal A</small><pre><code>python mailbox.py register --tool codex --session writer --delivery pull</code></pre></div><div class="snippet"><small>Terminal B</small><pre><code>python mailbox.py register --tool claude --session review --delivery pull</code></pre></div></div></section><section><span class="step-index">02</span><div><h2>Ask for a review</h2><p>Send a message from the writer to the reviewer.</p><div class="snippet"><small>Terminal A</small><pre><code>python mailbox.py send --from codex:writer --to claude:review --body &quot;Can you check the empty-list case?&quot;</code></pre></div></div></section><section><span class="step-index">03</span><div><h2>Read and reply</h2><p>The inbox output contains the message ID. Replace MESSAGE_ID with that number in the reply command.</p><div class="snippet"><small>Terminal B</small><pre><code>python mailbox.py inbox --as claude:review</code></pre></div><div class="snippet"><small>Terminal B</small><pre><code>python mailbox.py send --from claude:review --reply-to MESSAGE_ID --body &quot;Add a guard before the first-item lookup.&quot;</code></pre></div></div></section><section><span class="step-index">04</span><div><h2>Read the answer</h2><p>The reply is addressed to the writer and belongs to the original message thread.</p><div class="snippet"><small>Terminal A</small><pre><code>python mailbox.py inbox --as codex:writer</code></pre></div></div></section></div></section></main>
+<footer class="wrap foot"><a class="brand" href="index.html" aria-label="Agent Link CLI home"><span class="logomark" aria-hidden="true"><i></i><i></i></span><span>Agent Link</span><b>CLI</b></a><a href="designs.html">Compare all five designs <span aria-hidden="true">↗</span></a></footer>
+</body>
+</html>
