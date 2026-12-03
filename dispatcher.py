@@ -6,7 +6,7 @@ One dispatcher serves the sessions on this machine. It polls the mailbox databas
 each unread, undelivered message addressed to a session in a push mode,
 delivers it into that session:
 
-    codex-queue       codex queue --thread <session_id> --resume --message <envelope>
+    codex-queue       shared Codex app-server (thread/queue/add, then resume if unloaded)
                       (wakes an idle Codex chat or queues after its current turn)
     antigravity-send  agentapi send-message <conversation_id> <envelope>
                       (Antigravity's local agentapi; wakes an idle conversation)
@@ -64,6 +64,7 @@ def _load(name: str, filename: str):
 mb = _load("agent_mailbox", "mailbox.py")
 ag = _load("agent_mailbox_antigravity", "antigravity.py")
 cur = _load("agent_mailbox_cursor", "cursor.py")
+codex_daemon = _load("agent_mailbox_codex_daemon", "codex_daemon.py")
 
 MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = [30, 120]   # wait before attempt 2 and attempt 3
@@ -115,8 +116,10 @@ class DeliveryFailed(Exception):
 
 
 class Dispatcher:
-    def __init__(self, codex_cmd: list[str] | None, log_path: Path, interval: float):
+    def __init__(self, codex_cmd: list[str] | None, log_path: Path, interval: float, *,
+                 codex_socket: Path | None = None):
         self.codex_cmd = codex_cmd
+        self.codex_socket = codex_socket
         self.log_path = log_path
         self.interval = interval
         self.group_turns = {}
@@ -210,6 +213,8 @@ class Dispatcher:
             (mb.now(), msg_id))
 
     def via_codex(self, row: sqlite3.Row) -> str:
+        if self.codex_socket is not None:
+            return self.via_codex_daemon(row)
         if not self.codex_cmd:
             raise DeliveryFailed("codex CLI not found; start the dispatcher with --codex <path>", retry=True,
                                  pre_submission=True)
@@ -228,6 +233,37 @@ class Dispatcher:
         if result.returncode != 0:
             raise DeliveryFailed(f"codex queue exited {result.returncode}: {output[:500]}", retry=True)
         return output
+
+    def via_codex_daemon(self, row) -> str:
+        thread = {"threadId": row["session_id"]}
+        envelope = self.envelope(row)
+        # Keep the same client message ID across dispatcher restarts.
+        identity = f"{mb.db_path()}\n{thread['threadId']}\n{envelope}"
+        client_id = str(uuid.uuid5(uuid.NAMESPACE_URL, identity))
+        try:
+            with codex_daemon.connect(self.codex_socket) as daemon:
+                try:
+                    queued = daemon.request("thread/queue/add", {
+                        **thread,
+                        "input": [{"type": "text", "text": envelope, "text_elements": []}],
+                        "clientUserMessageId": client_id,
+                    })
+                except codex_daemon.TransportError as exc:
+                    raise DeliveryFailed(f"{exc}; message may already be queued", retry=False) from exc
+                receipt = queued.get("queuedSubmission", {})
+                if not isinstance(receipt, dict) or not receipt.get("id"):
+                    raise DeliveryFailed("Codex returned no queue receipt; message may already be queued",
+                                         retry=False)
+                output = f"Queued message {receipt['id']} for thread {thread['threadId']}."
+                try:
+                    if not codex_daemon.is_loaded(daemon, thread["threadId"]):
+                        daemon.request("thread/resume", {**thread, "excludeTurns": True})
+                        output += " Resumed the unloaded thread."
+                except (codex_daemon.TransportError, codex_daemon.RpcError, KeyError, TypeError) as exc:
+                    output += f" Warning: could not resume or confirm thread state: {exc}"
+                return output
+        except (codex_daemon.TransportError, codex_daemon.RpcError, OSError) as exc:
+            raise DeliveryFailed(str(exc), retry=True, pre_submission=True) from exc
 
     def via_antigravity(self, row: sqlite3.Row) -> str:
         try:
@@ -500,6 +536,7 @@ class Dispatcher:
 
     def run(self, once: bool) -> None:
         self.log("started", pid=os.getpid(), db=str(mb.db_path()), codex=self.codex_cmd,
+                 codex_socket=str(self.codex_socket) if self.codex_socket else None,
                  modes=list(mb.PUSH_MODES), once=once)
         errors = 0
         while True:
@@ -554,8 +591,8 @@ class Dispatcher:
 class RemoteDispatcher(Dispatcher):
     """One dispatcher per enrolled machine. Postgres owns the delivery claims."""
 
-    def __init__(self, *args):
-        super().__init__(*args)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self.claims = {}
         self.outcomes = {}
 
@@ -594,7 +631,8 @@ class RemoteDispatcher(Dispatcher):
                                     "to": [mb.remote_address(recipient)], "body": body})
 
     def run(self, once):
-        self.log("started", backend="supabase", pid=os.getpid())
+        self.log("started", backend="supabase", pid=os.getpid(),
+                 codex_socket=str(self.codex_socket) if self.codex_socket else None)
         delay = self.interval
         while True:
             try:
@@ -666,7 +704,9 @@ def main() -> None:
             except AttributeError:
                 pass
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--codex", help="path to the codex CLI (default: codex on PATH)")
+    codex_options = p.add_mutually_exclusive_group()
+    codex_options.add_argument("--codex", help="opt in to legacy delivery through the specified Codex CLI")
+    codex_options.add_argument("--codex-socket", type=Path, help="override the shared Codex daemon socket")
     p.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds (default 2)")
     p.add_argument("--once", action="store_true", help="deliver what is pending, then exit")
     p.add_argument("--if-not-running", action="store_true", help="exit successfully if another dispatcher holds the lock")
@@ -681,7 +721,9 @@ def main() -> None:
         sys.exit("dispatcher: another dispatcher is already running for this mailbox")
     try:
         kind = RemoteDispatcher if is_remote else Dispatcher
-        kind(resolve_codex(args.codex), args.log, args.interval).run(args.once)
+        codex_cmd = resolve_codex(args.codex) if args.codex else None
+        codex_socket = None if args.codex else (args.codex_socket or codex_daemon.default_socket())
+        kind(codex_cmd, args.log, args.interval, codex_socket=codex_socket).run(args.once)
     except KeyboardInterrupt:
         pass
 

@@ -13,7 +13,7 @@ tested on 2026-11-22 with Codex CLI 0.167.2 and the Codex desktop app.
 ## How it fits together
 
 ```
-orchestrator ── mailbox.py send ──▶ mailbox.db ──▶ dispatcher.py ── codex queue ──▶ Codex worker chat
+orchestrator ── mailbox.py send ──▶ mailbox.db ──▶ dispatcher.py ── shared Codex daemon ──▶ Codex worker chat
      ▲                                                                                    │
      └──────────── own watcher ◀── mailbox.db ◀────────── mailbox.py send (reply) ────────┘
 ```

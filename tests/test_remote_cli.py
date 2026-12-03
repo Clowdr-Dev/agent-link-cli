@@ -192,8 +192,9 @@ class SharedCommandTests(unittest.TestCase):
                 content = path.read_bytes()
                 plist = plistlib.loads(content)
                 self.assertTrue(plist["RunAtLoad"] and plist["KeepAlive"])
-                self.assertEqual(plist["ProgramArguments"][-2:], ["--codex", str(codex)])
                 self.assertEqual(plist["ProgramArguments"][:2], [sys.executable, str(ROOT / "dispatcher.py")])
+                expected_log = Path(plist["StandardErrorPath"]).with_name("dispatcher.log")
+                self.assertEqual(plist["ProgramArguments"][2:], ["--log", str(expected_log)])
                 env = plist["EnvironmentVariables"]
                 self.assertIn(str(codex.parent), env["PATH"])
                 self.assertEqual(Path(env["AGENT_MAILBOX_STATE_DIR"]), home / "profiles")

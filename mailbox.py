@@ -74,7 +74,7 @@ CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, id);
 MIGRATIONS = {
     "agents": {
         # How messages reach this session: it watches itself ("self"), the
-        # dispatcher pushes them with `codex queue` ("codex-queue") or with
+        # dispatcher pushes them through the Codex daemon ("codex-queue") or with
         # Antigravity's `agentapi send-message` ("antigravity-send"), runs
         # one headless Cursor agent turn per message ("cursor-resume"), or the
         # session checks its inbox when asked ("pull").
@@ -470,8 +470,6 @@ def install_launch_agent() -> str:
         if os.environ.get(key):
             env[key] = str(Path(os.environ[key]).resolve())
     command = [sys.executable, str(HERE / "dispatcher.py"), "--log", str(profile / "dispatcher.log")]
-    if executables["codex"]:
-        command.extend(["--codex", str(Path(executables["codex"]).absolute())])
     plist = plistlib.dumps({"Label": label, "ProgramArguments": command, "EnvironmentVariables": env,
                             "WorkingDirectory": str(HERE), "RunAtLoad": True, "KeepAlive": True,
                             "ThrottleInterval": 30, "StandardErrorPath": str(profile / "launchd-errors.log")}).decode()

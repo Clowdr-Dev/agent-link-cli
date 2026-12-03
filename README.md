@@ -6,7 +6,7 @@ Agent Link CLI gives coding agents an address, an inbox, and threaded replies. U
 
 ## Start locally
 
-Use Python 3.11 or later and a GitHub account with access to this private repository. On macOS or Linux, use `python3` if `python` is unavailable. The CLI writes one JSON object per line and creates `mailbox.db` on first use. Set `AGENT_MAILBOX_DB` to an absolute path to use a different local database. Set `AGENT_MAILBOX_BACKEND=sqlite` when you want local storage on a machine configured for Supabase.
+Use Python 3.11 or later. On macOS or Linux, use `python3` if `python` is unavailable. The CLI writes one JSON object per line and creates `mailbox.db` on first use. Set `AGENT_MAILBOX_DB` to an absolute path to use a different local database. Set `AGENT_MAILBOX_BACKEND=sqlite` when you want local storage on a machine configured for Supabase.
 
 ```sh
 git clone https://github.com/clowdr-dev/agent-link-cli.git
@@ -122,7 +122,7 @@ Each registered session has a delivery mode:
 | Mode | How messages arrive | Default for |
 | --- | --- | --- |
 | `self` | The session runs its own `watch` (Claude: a background `watch --once`, restarted after each message) | `claude` |
-| `codex-queue` | The dispatcher pushes each message into the Codex chat with `codex queue --thread <session_id> --resume`, which wakes an idle chat | `codex` registered with a real session ID |
+| `codex-queue` | The dispatcher queues the message on the shared Codex app-server and resumes the thread if it is unloaded | Running Codex daemon and a registered Codex thread UUID |
 | `antigravity-send` | The dispatcher pushes each message into the Antigravity conversation with Antigravity's local `agentapi send-message`, which wakes an idle conversation | `antigravity` registered with a real conversation ID |
 | `cursor-resume` | The dispatcher runs one headless Cursor agent turn per message in the chat (`agent -p --resume <chat_id>`), in the background, one turn per chat at a time | set by Cursor workers that `start-cursor-worker.py` started |
 | `pull` | The session runs `inbox` at checkpoints or when its user asks | everything else |
@@ -136,6 +136,12 @@ twice with backoff; a timed-out call is not retried, because the message may
 already be queued. Bodies over 16,000 characters are replaced by a pointer to
 `mailbox.py show ID`. A local lock prevents duplicate dispatchers for the same mailbox.
 Log: `dispatcher.log` (JSON lines).
+
+For Codex delivery, install the WebSocket client in the dispatcher's Python
+environment with `python -m pip install -r requirements.txt`. The dispatcher
+uses the local Codex control socket. Use `--codex-socket PATH` for a custom
+socket. Existing service commands that include `--codex PATH` select the
+legacy CLI transport. Remove that option to switch them to the shared daemon.
 
 Antigravity delivery uses `antigravity.py`, which calls the undocumented
 `agentapi` bundled with the Antigravity desktop app (`language_server.exe agentapi`).
@@ -228,6 +234,7 @@ Run the suites individually. They use disposable data and stub native tools.
 
 ```sh
 python tests/test_dispatcher.py
+python tests/test_codex_daemon.py
 python tests/test_antigravity.py
 python tests/test_cursor.py
 python tests/test_pairing.py
